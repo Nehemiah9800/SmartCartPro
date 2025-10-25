@@ -1,0 +1,178 @@
+# smartcart_web.py
+import streamlit as st
+import pandas as pd
+import random
+
+# -------------------------
+# Mock Stores and Deals
+# -------------------------
+MOCK_STORES = [
+    {"name":"Whole Foods","diet":["vegan","keto","vegetarian"],"deals":{"tofu":4.99,"oat milk":3.49,"spinach":2.29}},
+    {"name":"Trader Joe's","diet":["vegetarian","omnivore"],"deals":{"almond butter":5.99,"chicken":7.99,"rice":2.49}},
+    {"name":"Aldi","diet":["omnivore","vegetarian","vegan"],"deals":{"tofu":3.49,"bread":1.99}},
+    {"name":"Sprouts","diet":["vegan","vegetarian"],"deals":{"spinach":1.99,"oat milk":3.19}}
+]
+
+# -------------------------
+# Session State
+# -------------------------
+if "grocery_list" not in st.session_state:
+    st.session_state.grocery_list = []
+
+if "user" not in st.session_state:
+    st.session_state.user = None
+
+# -------------------------
+# Page Config & CSS
+# -------------------------
+st.set_page_config(page_title="🌿 SmartCart Web 🌿", page_icon="🍃", layout="wide")
+
+st.markdown("""
+<style>
+body {
+    background-image: url('https://images.unsplash.com/photo-1556911220-7e56cbd8d46c?auto=format&fit=crop&w=1470&q=80');
+    background-size: cover;
+    background-attachment: fixed;
+}
+.header {
+    background: linear-gradient(to right, #00d084, #00ffa2);
+    padding: 20px;
+    border-radius: 15px;
+    text-align: center;
+    color: white;
+    font-family: 'Helvetica';
+    box-shadow: 0px 4px 12px rgba(0,0,0,0.3);
+    animation: pulse 2s infinite;
+}
+.footer {
+    background-color: #00c97e;
+    padding: 15px;
+    border-radius: 12px;
+    text-align: center;
+    color: white;
+    font-weight: bold;
+    box-shadow: 0px 4px 10px rgba(0,0,0,0.2);
+    margin-top: 20px;
+}
+.card {
+    background: rgba(255,255,255,0.95);
+    padding: 20px;
+    border-radius: 15px;
+    margin-bottom: 20px;
+    box-shadow: 0px 6px 14px rgba(0,0,0,0.18);
+    transition: transform 0.2s;
+}
+.card:hover { transform: scale(1.03); }
+.badge {
+    padding: 3px 6px; border-radius: 6px; color: white; font-weight: bold;
+    animation: float 2s infinite alternate;
+}
+.green { background-color: #28a745; }
+.yellow { background-color: #ffc107; color: black; }
+.red { background-color: #dc3545; }
+@keyframes pulse {0% { transform: scale(1.0); }50% { transform: scale(1.02); }100% { transform: scale(1.0); }}
+@keyframes float {0% { transform: translateY(0px);} 100% { transform: translateY(-5px);}}
+</style>
+""", unsafe_allow_html=True)
+
+# -------------------------
+# Header
+# -------------------------
+st.markdown('<div class="header"><h1>🌿 SmartCart Web — Interactive Grocery Assistant 🌿</h1></div>', unsafe_allow_html=True)
+
+# -------------------------
+# User Login / Profile
+# -------------------------
+if not st.session_state.user:
+    st.subheader("👤 Login / Profile")
+    username = st.text_input("Enter your name")
+    diet = st.selectbox("Diet Preference", ["omnivore","vegetarian","vegan","keto"])
+    budget = st.number_input("Budget ($)", min_value=0.0, value=75.0)
+    if st.button("Login"):
+        if username.strip():
+            st.session_state.user = {"name": username.strip(), "diet": diet, "budget": budget}
+            st.success(f"Welcome, {username.strip()}! 🎉")
+        else:
+            st.error("Please enter your name.")
+else:
+    st.markdown(f"### 👋 Welcome, {st.session_state.user['name']}! Budget: ${st.session_state.user['budget']:.2f}, Diet: {st.session_state.user['diet']}")
+    if st.button("Edit Profile"):
+        st.session_state.user = None
+        st.experimental_rerun()
+
+# -------------------------
+# Filters
+# -------------------------
+st.subheader("🔍 Filters & Search")
+search_item = st.text_input("Search for an item across all stores")
+diet_filter = st.selectbox("Filter stores by diet", ["All","omnivore","vegetarian","vegan","keto"])
+
+# -------------------------
+# Layout: Columns
+# -------------------------
+col1, col2 = st.columns([2,1])
+
+# --- Left Column: Store Cards ---
+with col1:
+    st.subheader("🏪 Recommended Stores & Deals")
+    filtered_stores = [s for s in MOCK_STORES if diet_filter=="All" or diet_filter in s["diet"]]
+
+    for store in filtered_stores:
+        score = 0.6 if st.session_state.user and st.session_state.user["diet"] in store["diet"] else 0
+        score += 0.1*len(store["deals"])
+        color = "green" if score>1 else "yellow" if score>0.7 else "red"
+        deals_list = []
+        for item, price in store["deals"].items():
+            if search_item.lower() in item.lower() and search_item.strip()!="":
+                deals_list.append(f"**{item}** (${price})")
+            else:
+                deals_list.append(f"{item} (${price})")
+        deals_text = ", ".join(deals_list)
+        st.markdown(f"<div class='card'><b>{store['name']} 🏪</b> <span class='badge {color}'>{score:.2f}</span><br>Deals: {deals_text} 🍃</div>", unsafe_allow_html=True)
+
+# --- Right Column: Grocery List & Budget ---
+with col2:
+    st.subheader("🛒 Grocery List & Budget")
+    item_to_add = st.text_input("Add Item", placeholder="e.g. almond butter")
+    if st.button("Add Item"):
+        if item_to_add.strip():
+            st.session_state.grocery_list.append(item_to_add.strip())
+            st.success(f"'{item_to_add.strip()}' added! ✅")
+    if st.button("Clear List"):
+        st.session_state.grocery_list.clear()
+        st.warning("Grocery list cleared! ⚠️")
+
+    # Compute costs & highlight cheapest
+    total_cost = 0
+    cheapest_items = {}
+    for item in st.session_state.grocery_list:
+        min_price = None
+        for store in MOCK_STORES:
+            if item in store["deals"]:
+                if min_price is None or store["deals"][item]<min_price:
+                    min_price = store["deals"][item]
+        if min_price: cheapest_items[item] = min_price
+        if min_price: total_cost += min_price
+
+    # Display items with color codes
+    for i, item in enumerate(st.session_state.grocery_list,1):
+        price = cheapest_items.get(item,None)
+        if price:
+            color = "green" if price<=5 else "yellow" if price<=10 else "red"
+            st.markdown(f"{i}. {item} 🍃 - <span class='badge {color}'>${price:.2f}</span>", unsafe_allow_html=True)
+        else:
+            st.write(f"{i}. {item} 🍃 - Price unknown")
+    st.markdown(f"**Total Estimated Cost:** ${total_cost:.2f}")
+    if st.session_state.user and total_cost > st.session_state.user["budget"]:
+        st.warning("⚠️ Total exceeds your budget!")
+
+    # Budget vs spending bar chart
+    if st.session_state.user:
+        st.subheader("📊 Budget vs Spending")
+        df = pd.DataFrame({'Category':['Budget','Spending'],'Amount':[st.session_state.user["budget"], total_cost]})
+        st.bar_chart(df.set_index('Category'))
+
+# -------------------------
+# Footer
+# -------------------------
+st.markdown('<div class="footer">🍃 SmartCart Web 2025 — Modern, Interactive, Smart Grocery App 🍃</div>', unsafe_allow_html=True)
